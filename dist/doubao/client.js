@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseUserId } from '../identity.js';
 import { blockState, buildWorkBody, collectText, DAILY_CHECKIN_GROUP, DEFAULT_BOT_ID, DOUBAO_ORIGIN, number, parseCheckinResult, parseDailyCheckin, parseFrames, parseModels, parseQuota, PATHS, record, string } from './protocol.js';
+import { prepareImageAttachment } from './image-upload.js';
 import { signRequestUrl } from './signer.js';
 import { taskWorkspaceOperationsToDshCalls } from './tools.js';
 /** Doubao rejects an unsigned request, so transport waits for the page relay. */
@@ -561,10 +562,21 @@ export class DoubaoClient {
         const control = new Promise(resolve => { wake = resolve; });
         try {
             runtimeRoot = await mkdtemp(join(tmpdir(), 'dsh-dpoubaogongzuo-task-'));
+            const images = [];
+            for (const image of Array.isArray(options.images) ? options.images : []) {
+                try {
+                    images.push(await prepareImageAttachment(this, image, life.signal));
+                }
+                catch (error) {
+                    if (life.signal.aborted || error?.name === 'AbortError')
+                        throw error;
+                    throw new DoubaoError('豆包图片上传失败：' + this.safe(error instanceof Error ? error.message : '未知错误'), 'IMAGE_UPLOAD_FAILED', error instanceof DoubaoError ? error.status : 502);
+                }
+            }
             const body = buildWorkBody(prompt, {
                 model: options.model, reasoningEffort: options.reasoningEffort, runtimeRoot,
                 deviceId: this.session.query.device_id, aid: this.session.query.aid, clientEnvId: this.clientEnvId,
-                conversation: resume,
+                conversation: resume, images,
             });
             let response;
             try {

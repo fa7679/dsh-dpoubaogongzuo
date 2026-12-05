@@ -10,6 +10,7 @@ export const DOUBAO_ORIGIN = 'https://www.doubao.com';
 export const DEFAULT_BOT_ID = '7338286299411103781';
 export const PATHS = {
     chat: '/chat/completion', identity: '/passport/account/info/v2/',
+    prepareUpload: '/alice/resource/prepare_upload', top: '/top/v1', preHandle: '/alice/message/pre_handle_v2_without_conv',
     models: '/alice/slot/action_bar_v3/brief_list',
     quota: '/alice/commerce/sale/subscription/quota/summary/',
     campaign: '/alice/ug/campaign/v3/detail/', checkin: '/alice/ug/campaign/landing/checkin',
@@ -186,11 +187,21 @@ export function buildWorkBody(prompt, options) {
     // Reusing one upstream conversation per Harness session stops the work client from
     // minting a fresh sidebar conversation on every single turn.
     const resume = options.conversation && options.conversation.conversationId ? options.conversation : undefined;
+    const images = Array.isArray(options.images) ? options.images : [];
+    const contentBlock = images.map(image => ({
+        block_type: 10052, block_id: randomUUID(), parent_id: '', meta_info: [], extra_info: {}, append_fields: [],
+        content: { attachment_block: { attachments: [{
+                    type: 1, identifier: image.identifier,
+                    image: { name: image.fileName, uri: image.fileKey, image_ori: { url: '', width: image.width, height: image.height, format: image.format, url_formats: {} } },
+                    parse_state: 0, review_state: 1, upload_status: 1, progress: 100, src: '',
+                }] }, pc_event_block: '' },
+    }));
+    contentBlock.push({
+        block_type: 10000, block_id: randomUUID(), parent_id: '', meta_info: [], append_fields: [],
+        content: { text_block: { text: prompt, icon_url: '', icon_url_dark: '', summary: '' }, pc_event_block: '' },
+    });
     return {
-        messages: [{ local_message_id: localMessageId, message_status: 0, content_block: [{
-                        block_type: 10000, block_id: randomUUID(), parent_id: '', meta_info: [], append_fields: [],
-                        content: { text_block: { text: prompt, icon_url: '', icon_url_dark: '', summary: '' }, pc_event_block: '' },
-                    }] }],
+        messages: [{ local_message_id: localMessageId, message_status: 0, content_block: contentBlock }],
         option: {
             send_message_scene: '', create_time_ms: Date.now(), collect_id: '', is_audio: false,
             answer_with_suggest: false, agent_mode: 1, tts_switch: false, need_deep_think: model.reasoning && model.thinking !== 'disabled' ? 10001 : 0,

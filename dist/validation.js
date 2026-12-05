@@ -90,9 +90,7 @@ export function validateModels(value) {
             throw new InputError('思考模式无效');
         if (item.mode !== 'work' || !['remote', 'fallback', 'manual'].includes(item.source))
             throw new InputError('工作模型来源无效');
-        if (item.images)
-            throw new InputError('当前工作适配器暂不支持图片输入，请关闭该选项');
-        const result = { id, name: text(item.name, '模型名称', 100), modelItemKey, mode: 'work', source: item.source, enabled: item.enabled, contextWindow, maxTokens, images: false, reasoning: item.reasoning, tools: item.tools, thinking: item.thinking };
+        const result = { id, name: text(item.name, '模型名称', 100), modelItemKey, mode: 'work', source: item.source, enabled: item.enabled, contextWindow, maxTokens, images: Boolean(item.images), reasoning: item.reasoning, tools: item.tools, thinking: item.thinking };
         if (typeof item.badge === 'string' && item.badge.trim())
             result.badge = text(item.badge, '模型角标', 100);
         if (Array.isArray(item.reasoningLevels)) {

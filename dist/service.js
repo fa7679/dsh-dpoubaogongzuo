@@ -5,7 +5,7 @@ import { BrowserLoginManager, AuthError } from './auth.js';
 import { CheckinRequestError, DoubaoClient } from './doubao/client.js';
 import { checkinWithBrowser } from './doubao/browser-checkin.js';
 import { ACCOUNT_BACKUP_FORMAT, ACCOUNT_IMPORT_MAX_BYTES, InputError, object, text, validateAccountBackup, validateModels } from './validation.js';
-export const VERSION = '0.4.0';
+export const VERSION = '1.0.1-beta.1';
 export const ROUTE_PREFIX = '/plugins/dsh-dpoubaogongzuo';
 export const CHECKIN_TIMEZONE = 'Asia/Shanghai';
 export const ACCOUNT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -239,7 +239,7 @@ export class DockService {
         if (this.disposed || current?.id !== account.id || current.session.cookie !== account.session.cookie || current.session.capturedAt !== account.session.capturedAt)
             throw new HttpError(409, '账号已切换或会话已更新，请重新刷新当前账号的模型。', 'ACCOUNT_CHANGED');
         const previous = this.getModels(), hadModels = previous.length > 0;
-        const models = rows.map(row => { const old = previous.find(m => m.modelItemKey === row.modelItemKey); return { ...row, enabled: old?.enabled ?? (!hadModels && row.mode === 'work'), contextWindow: old?.contextWindow ?? row.contextWindow, maxTokens: old?.maxTokens ?? row.maxTokens, images: false, tools: old?.tools ?? row.tools, thinking: old?.thinking ?? row.thinking, ...(old?.defaultReasoningEffort && row.reasoningLevels?.some(level => level.id === old.defaultReasoningEffort) ? { defaultReasoningEffort: old.defaultReasoningEffort } : {}) }; });
+        const models = rows.map(row => { const old = previous.find(m => m.modelItemKey === row.modelItemKey); return { ...row, enabled: old?.enabled ?? (!hadModels && row.mode === 'work'), contextWindow: old?.contextWindow ?? row.contextWindow, maxTokens: old?.maxTokens ?? row.maxTokens, images: old?.images ?? row.images ?? false, tools: old?.tools ?? row.tools, thinking: old?.thinking ?? row.thinking, ...(old?.defaultReasoningEffort && row.reasoningLevels?.some(level => level.id === old.defaultReasoningEffort) ? { defaultReasoningEffort: old.defaultReasoningEffort } : {}) }; });
         const validated = validateModels(models);
         if (!validated.length)
             throw new HttpError(502, '豆包未返回可用的工作模型目录，请稍后刷新，或在豆包官方页面确认账号是否可使用工作模式。', 'EMPTY_CATALOG');

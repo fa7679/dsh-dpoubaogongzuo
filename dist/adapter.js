@@ -1,6 +1,7 @@
 /** Native Harness adapter for the Doubao subscription account's Work mode. */
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKey, DoubaoClient, DoubaoError } from './doubao/client.js';
+import { inspectImageBytes } from './doubao/image-upload.js';
 import { buildToolContract, createVisibleFilter, parseToolCalls, sanitizeVisible } from './doubao/tools.js';
 import { LlmAdapterBase } from './protocol/host.js';
 export const PROVIDER_ID = 'doubao';
@@ -12,6 +13,95 @@ function flatten(content) {
     return text.replace(SYSTEM_REMINDER, '').trim();
 }
 const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/gi;
+const IMAGE_FORMATS = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/jpg': 'jpeg', 'image/webp': 'webp', 'image/gif': 'gif' };
+
+function imageName(value, format) {
+    const text = String(value ?? '').trim().split(/[?#]/)[0].split(/[\\/]/).at(-1) ?? '';
+    let name;
+    try { name = decodeURIComponent(text); } catch { name = text; }
+    name = name.replace(/[\u0000-\u001f<>:"|?*]/g, '_').slice(0, 120);
+    return name || 'image-' + randomUUID().slice(0, 8) + '.' + (format || 'png');
+}
+
+function decodeDataUrl(value) {
+    const match = /^data:([^;,]*)(;base64)?,(.*)$/is.exec(value);
+    if (!match)
+        return undefined;
+    const mimeType = match[1] || 'image/png';
+    const payload = match[3];
+    const bytes = match[2] ? Buffer.from(payload.replace(/\s/g, ''), 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8');
+    return { bytes, mimeType };
+}
+
+function imageBytes(block, signal) {
+    const raw = block?.data ?? block?.image_url?.url ?? block?.url;
+    if (typeof raw !== 'string' || !raw)
+        throw new DoubaoError('图片内容无效。', 'INVALID_IMAGE', 422);
+    if (/^data:/i.test(raw)) {
+        const decoded = decodeDataUrl(raw);
+        if (!decoded)
+            throw new DoubaoError('图片 data URL 格式无效。', 'INVALID_IMAGE', 422);
+        return Promise.resolve(decoded);
+    }
+    if (/^https?:\/\//i.test(raw)) {
+        return Promise.resolve((async () => {
+            const response = await (globalThis.fetch)(raw, { signal, redirect: 'error' });
+            if (!response.ok)
+                throw new DoubaoError('图片 URL 下载失败（HTTP ' + response.status + '）。', 'INVALID_IMAGE', 422);
+            const declared = Number(response.headers.get('content-length'));
+            if (Number.isFinite(declared) && declared > 10 * 1024 * 1024)
+                throw new DoubaoError('单张图片不能超过 10 MiB。', 'IMAGE_TOO_LARGE', 413);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            if (bytes.length > 10 * 1024 * 1024)
+                throw new DoubaoError('单张图片不能超过 10 MiB。', 'IMAGE_TOO_LARGE', 413);
+            return { bytes, mimeType: response.headers.get('content-type') ?? '', name: imageName(new URL(raw).pathname, 'png') };
+        })());
+    }
+    if (/^[A-Za-z0-9+/=\r\n]+$/.test(raw)) {
+        const bytes = Buffer.from(raw.replace(/\s/g, ''), 'base64');
+        if (bytes.length)
+            return Promise.resolve({ bytes, mimeType: block.mimeType ?? '' });
+    }
+    throw new DoubaoError('仅支持 data URL、base64 或 http(s) 图片。', 'INVALID_IMAGE', 422);
+}
+
+export async function collectImages(options) {
+    const blocks = [];
+    for (const candidate of Array.isArray(options?.images) ? options.images : []) {
+        if (candidate?.identifier && candidate?.fileKey)
+            blocks.push(candidate);
+        else if (candidate && (candidate.type === 'image' || candidate.type === 'image_url'))
+            blocks.push(candidate);
+    }
+    for (const message of options?.messages ?? []) {
+        if (message?.role && message.role !== 'user')
+            continue;
+        if (Array.isArray(message?.content))
+            blocks.push(...message.content.filter(block => block?.type === 'image' || block?.type === 'image_url'));
+    }
+    if (blocks.length > 4)
+        throw new DoubaoError('每次最多发送 4 张图片。', 'IMAGE_TOO_MANY', 413);
+    const images = [];
+    for (const block of blocks) {
+        if (block?.identifier && block?.fileKey) {
+            images.push(block);
+            continue;
+        }
+        const decoded = await imageBytes(block, options?.signal);
+        if (decoded.bytes.length > 10 * 1024 * 1024)
+            throw new DoubaoError('单张图片不能超过 10 MiB。', 'IMAGE_TOO_LARGE', 413);
+        const inspected = inspectImageBytes(decoded.bytes);
+        const mimeType = String(decoded.mimeType ?? block.mimeType ?? '').split(';')[0].trim().toLowerCase();
+        const format = String(block.format ?? inspected.format ?? IMAGE_FORMATS[mimeType] ?? '').replace(/^\./, '').toLowerCase() || 'png';
+        images.push({
+            bytes: decoded.bytes, mimeType, format,
+            fileName: imageName(block.name ?? decoded.name, format),
+            width: inspected.width, height: inspected.height,
+            md5: createHash('md5').update(decoded.bytes).digest('hex'),
+        });
+    }
+    return images;
+}
 /** Tool call/result pairings are explicitly replayed; fresh upstream threads never mix accounts. */
 export function buildWorkPrompt(options, tools) {
     const lines = [];
@@ -83,7 +173,7 @@ function modelInfo(provider, model) {
         { id: '3', name: '低', level: 3 }, { id: '4', name: '中', level: 4 }, { id: '5', name: '高', level: 5 },
     ];
     return {
-        provider, id: model.id, name: model.name, inputModalities: ['text'],
+        provider, id: model.id, name: model.name, inputModalities: model.images ? ['text', 'image'] : ['text'],
         context: { contextWindow: model.contextWindow }, defaultMaxTokens: model.maxTokens,
         ...(model.badge ? { description: model.badge } : {}),
         ...(model.reasoning ? { reasoning: { efforts: levels.map(level => ({ id: level.id, name: level.name })), defaultEffort: levels.find(level => level.id === model.defaultReasoningEffort)?.id ?? levels.at(-1)?.id } } : {}),
@@ -252,6 +342,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
                     name: tool.name, description: tool.description ?? '', parameters: typeof tool.parameters === 'object' && tool.parameters !== null ? tool.parameters : { type: 'object', properties: {} },
                 } })) : [];
             const prompt = buildWorkPrompt(options, tools);
+            const images = await collectImages(options);
             let pendingText = '';
             let fenceSeen = false;
             let ended = false;
@@ -259,7 +350,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
             const visible = createVisibleFilter();
             // The Host passes its session id through every call; reuse one upstream conversation per session.
             const key = options.sessionId ? conversationKey(String(options.sessionId), current, model.id) : undefined;
-            for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort: options.reasoningEffort ?? model.defaultReasoningEffort, declaredTools: tools, signal: options.signal, onProgress: progress, conversationKey: key })) {
+            for await (const event of client.streamWorkChat(prompt, { model, reasoningEffort: options.reasoningEffort ?? model.defaultReasoningEffort, declaredTools: tools, signal: options.signal, onProgress: progress, conversationKey: key, images })) {
                 options.signal?.throwIfAborted();
                 if (event.text || event.reasoning || event.conversationId || event.toolCalls?.length || event.handoff || event.done)
                     progress();
