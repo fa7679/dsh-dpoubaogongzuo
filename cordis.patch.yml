@@ -1,0 +1,6 @@
+# Only this plugin's provider is registered; other providers and compaction stay unchanged.
+- insert:
+    - id: dsh-dpoubaogongzuo
+      name: dsh-dpoubaogongzuo
+      config:
+        enabled: true

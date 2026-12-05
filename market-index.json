@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "title": {
+    "zh": "Doubao Gongzuo 插件索引",
+    "en": "Doubao Gongzuo plugin index"
+  },
+  "description": {
+    "zh": "项目维护的第三方插件索引；非官方审核或推荐。",
+    "en": "Project-maintained third-party index; not an official review or endorsement."
+  },
+  "metadata": {
+    "categories": {
+      "models": {
+        "title": {
+          "zh": "模型接入",
+          "en": "Model providers"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-dpoubaogongzuo",
+      "title": "Doubao Gongzuo · 豆包工作",
+      "description": "把豆包「工作」模型带进 DeepSeek Harness。浏览器登录，无需单独部署代理；账号、模型与积分一处管理，支持流式回复、可见思考与工具调用。",
+      "author": "fa7679",
+      "homepage": "https://github.com/fa7679/dsh-dpoubaogongzuo",
+      "repository": {
+        "url": "https://github.com/fa7679/dsh-dpoubaogongzuo"
+      },
+      "icon": "https://raw.githubusercontent.com/fa7679/dsh-dpoubaogongzuo/main/icons/dsh-dpoubaogongzuo-128.png",
+      "metadata": {
+        "category": "models",
+        "keywords": [
+          "dsh-plugin",
+          "deepseek-harness",
+          "doubao",
+          "doubao-work",
+          "llm-adapter"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "publishTimestamp": 1796268100,
+          "source": {"type": "github"}
+        }
+      ]
+    }
+  ]
+}
