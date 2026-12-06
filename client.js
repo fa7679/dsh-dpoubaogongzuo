@@ -861,6 +861,62 @@ window.__ModuleLoader__.load({
         error ? h('div', { className: 'dbd-flash dbd-flash-error', role: 'alert' }, error) : null,
         h('div', { className: 'dbd-modal-actions' }, h(Button, { onClick: onClose, disabled: busy }, '取消'), h(Button, { type: 'submit', variant: 'primary', busy, disabled: busy }, busy ? '处理中…' : '保存名称'))))
     }
+    function solveKind(errorCode, detail) {
+      const code = String(errorCode || '')
+      const text = String(detail || '')
+      if (['RISK_CONTROL', 'RISK_CHALLENGE', 'RISK', '710022004'].includes(code) || /710022004|风控|人机|验证|captcha|challenge/i.test(text)) return 'risk'
+      if (['SESSION_EXPIRED', 'AUTH', 'IDENTITY_INCOMPLETE', 'IDENTITY_UNCONFIRMED'].includes(code) || /登录已过期|重新登录|未接受当前登录会话|浏览器指纹/.test(text)) return 'session'
+      if (['RATE_LIMITED', 'ACCOUNT_RATE_LIMITED', 'QUOTA_EXHAUSTED', 'QUOTA_EXCEEDED'].includes(code) || /额度不足|请求受限|限流|rate limited/i.test(text)) return 'quota'
+      if (['NETWORK_TIMEOUT', 'NETWORK', 'SERVER'].includes(code) || /网络|超时|timeout/i.test(text)) return 'network'
+      return 'generic'
+    }
+    const SOLVE_GUIDES = {
+      risk: { title: '解决风控 / 人机验证', icon: 'shield', summary: '豆包要求验证或暂时限制了这次请求。完成页面验证、重新登录取到浏览器指纹后通常会自动恢复。', steps: [
+        '打开豆包网页并登录同一个账号。',
+        '如果页面出现验证题，按提示完成人机验证。',
+        '切到「工作」模式发一条消息，确认能正常回复。',
+        '回到 DSH，在「账号」页重新添加该账号以刷新浏览器指纹（fp），然后重试。',
+        '连续失败时静置 3-5 分钟再试，避免触发账号限流。',
+      ] },
+      session: { title: '解决登录失效', icon: 'accounts', summary: '当前登录会话已失效或缺少浏览器指纹。重新登录即可恢复。', steps: [
+        '打开豆包网页，确认账号处于登录状态。',
+        '回到 DSH「账号」页，移除旧账号后重新添加并登录。',
+        '登录时在弹出的豆包窗口里切到「工作」发一条消息，让插件取到浏览器指纹（fp）。',
+        '完成后重新发起刚才失败的操作。',
+      ] },
+      quota: { title: '解决额度不足 / 请求受限', icon: 'info', summary: '豆包工作额度不足，或该账号暂时被限流。', steps: [
+        '打开豆包网页，在「工作」页查看当前账号的剩余额度。',
+        '如果是限流，静置 3-5 分钟后再试，期间不要连续重试。',
+        '额度不足时更换有额度的账号，或等待额度恢复。',
+        '回到 DSH 点击活动记录页的「刷新」，再重试。',
+      ] },
+      network: { title: '解决网络 / 服务异常', icon: 'refresh', summary: '连接豆包时超时或服务暂时不可用。', steps: [
+        '检查本机网络与代理设置。',
+        '在豆包网页确认能正常打开和回复。',
+        '回到 DSH 点击活动记录页的「刷新」，再重试。',
+      ] },
+      generic: { title: '处理异常', icon: 'info', summary: '这条异常没有匹配到已知类型，可先按下面的步骤排查。', steps: [
+        '打开豆包网页，确认账号登录、能正常回复。',
+        '在 DSH「账号」页检查登录状态，必要时重新添加账号。',
+        '在 DSH「模型」页检查模型是否启用、配置是否正确。',
+        '仍失败时，展开该记录的「技术详情」并复制详情反馈。',
+      ] },
+    }
+    function SolveModal({ record, errorCode, onGoAccounts, onGoModels, onClose }) {
+      const code = String(errorCode || record?.errorCode || '')
+      const detail = record?.detail || ''
+      const guide = SOLVE_GUIDES[solveKind(code, detail)]
+      return h(Modal, { title: guide.title, description: '异常详情与处理步骤', onClose },
+        h('div', { className: 'dbd-notice', style: { marginBottom: 14 } }, h(Icon, { name: guide.icon, size: 16 }), h('div', null, h('strong', null, code ? '错误代码：' + code : '未记录错误代码'), h('p', null, guide.summary))),
+        record?.title ? h('p', { className: 'dbd-description', style: { marginBottom: 6 } }, '失败操作：' + (record.title || actionNames[record.action] || record.action)) : null,
+        detail ? h('p', { className: 'dbd-description', style: { marginBottom: 10, overflowWrap: 'anywhere' } }, '详情：' + detail) : null,
+        h('ol', { style: { margin: '10px 0 16px', paddingLeft: 22, fontSize: 12, lineHeight: 1.9 } }, guide.steps.map((step, index) => h('li', { key: index }, step))),
+        h('div', { className: 'dbd-modal-actions', style: { flexWrap: 'wrap', justifyContent: 'flex-start' } },
+          h('a', { className: 'dbd-btn', href: 'https://www.doubao.com/chat/', target: '_blank', rel: 'noreferrer', style: { textDecoration: 'none' } }, h(Icon, { name: 'arrow', size: 13 }), '打开豆包网页'),
+          h(Button, { onClick: onGoAccounts }, '去账号页'),
+          h(Button, { onClick: onGoModels }, '去模型页'),
+          h(Button, { variant: 'primary', onClick: onClose }, '知道了')))
+    }
     function SettingsPage() {
       const [tab, setTab] = useState('accounts')
       const [state, setState] = useState(null)
@@ -1326,7 +1382,7 @@ window.__ModuleLoader__.load({
                 record.source ? h('span', null, record.source === 'auto' ? '自动触发' : '手动操作') : null,
                 record.repeatCount > 1 ? h('span', null, '已连续发生 ' + record.repeatCount + ' 次') : null),
               isIssue && suggestion ? h('p', { className: 'dbd-activity-next-hint' }, suggestion) : null,
-              h('div', { className: 'dbd-activity-side' }, time, target === 'model' ? h(Button, { onClick: openModelSettings }, actionLabel) : null),
+              h('div', { className: 'dbd-activity-side' }, time, isIssue ? h(Button, { icon: 'shield', onClick: () => setModal({ type: 'solve', record, errorCode }) }, '解决') : null, target === 'model' ? h(Button, { onClick: openModelSettings }, actionLabel) : null),
               h('details', { className: 'dbd-activity-details' },
                 h('summary', null, h(Icon, { name: 'chevron', size: 12 }), isBatch ? '查看 ' + record.items.length + ' 个账号明细' : hasSwitch ? '查看切换经过' : '技术详情'),
                 h('div', { className: 'dbd-activity-detail-panel' },
@@ -1356,7 +1412,7 @@ window.__ModuleLoader__.load({
         state?.preview ? h('div', { className: 'dbd-notice dbd-notice-warning dbd-preview-notice' }, h(Icon, { name: 'info', size: 15 }), h('div', null, h('strong', null, '独立预览模式'), h('p', null, '此页面用于本地开发预览，不代表已在 Harness 中启用插件。'))) : null,
         flash ? h('div', { className: `dbd-flash ${flash.error ? 'dbd-flash-error' : ''}`, role: flash.error ? 'alert' : 'status' }, h(Icon, { name: flash.error ? 'info' : 'check', size: 15 }), h('span', null, flash.text), h('button', { className: 'dbd-icon-btn', type: 'button', 'aria-label': '关闭提示', onClick: () => setFlash(null) }, h(Icon, { name: 'close', size: 13 }))) : null,
         loadError ? h(Empty, { icon: 'diagnostics', title: '暂时无法读取插件状态', text: loadError, action: h(Button, { icon: 'refresh', onClick: () => initialLoad() }, '重新连接') }) : !state ? h('div', { role: 'status', 'aria-label': '正在加载插件设置' }, h('div', { className: 'dbd-skeleton' }), h('div', { className: 'dbd-skeleton' })) : h('section', { role: 'tabpanel', id: `dbd-panel-${tab}`, 'aria-labelledby': `dbd-tab-${tab}` }, tab === 'accounts' ? accountPanel() : tab === 'models' ? modelsPanel() : tab === 'activities' ? activitiesPanel() : diagnosticsPanel()),
-        modal?.type === 'account' ? h(AccountForm, { account: modal.account, onSave: saveAccount, onClose: closeModal, busy: !!busy }) : null)
+        modal?.type === 'account' ? h(AccountForm, { account: modal.account, onSave: saveAccount, onClose: closeModal, busy: !!busy }) : modal?.type === 'solve' ? h(SolveModal, { record: modal.record, errorCode: modal.errorCode, onGoAccounts: () => { setModal(null); setTab('accounts'); setFlash(null) }, onGoModels: () => { setModal(null); setTab('models'); setFlash(null) }, onClose: closeModal }) : null)
     }
     function apply(ctx) {
       ctx.effect(() => { const id = 'dsh-dpoubaogongzuo-styles'; let tag = document.getElementById(id); if (!tag) { tag = document.createElement('style'); tag.id = id; document.head.appendChild(tag) }; tag.textContent = CSS; return () => tag.remove() }, 'doubao: settings stylesheet')
