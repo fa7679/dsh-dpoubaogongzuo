@@ -2,6 +2,11 @@
 
 记录用户可见的变化与发布流程调整。日期按北京时间记录；“准备发布”表示尚未确认 npm 与 GitHub Release 均完成，不能作为已发布证明。
 
+## [1.0.1-beta.4] - 2026-12-07
+- 修复 710022004 风控冷却误判：撤销 beta.3 的「立即重试一次」——立即重发会重新触发 3 分钟冷却并浪费请求。
+- 改为在失败结果里携带冷却剩余时间（providerRetryAfterMs），由宿主按适配器重试策略等待后自动重发，最多 2 次，无需插件内 sleep。
+- 适配器 providerRetryPolicy 开启 RISK_CHALLENGE/RATE_LIMIT/TRANSPORT/SERVER/TIMEOUT 重试，maxDelayMs 提升到 300000，failureChunk 透传 providerRetryAfterMs。
+
 ## [1.0.1-beta.3] - 2026-12-07
 - 修复首次 710022004 误判：冷签名器/防护参数未预热时的第一次拒绝改为自动重试一次，仍失败才进入 3 分钟冷却，避免网页可正常对话而插件被本地锁 3 分钟。
 

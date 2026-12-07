@@ -188,9 +188,7 @@ export class DoubaoAdapter extends LlmAdapterBase {
     }
     providerInfo(provider) { return { id: provider, name: PROVIDER_NAME }; }
     /** The adapter owns narrowly guarded account failover; the Host must never replay work. */
-    providerRetryPolicy() {
-        return { mode: 'normal', maxRetries: 0, retryableCodes: ['TRANSPORT', 'SERVER'], initialDelayMs: 1000, maxDelayMs: 15000, jitterRatio: 0.2 };
-    }
+        return { mode: 'normal', maxRetries: 2, retryableCodes: ['RISK_CHALLENGE', 'RATE_LIMIT', 'TRANSPORT', 'SERVER', 'TIMEOUT'], initialDelayMs: 1000, maxDelayMs: 300000, jitterRatio: 0.2 };
     imageRequestPricing() { return undefined; }
     imageRequestTarget(_provider, _model, image) {
         return { width: image.width, height: image.height, maxBytes: image.bytes };
@@ -240,12 +238,15 @@ export class DoubaoAdapter extends LlmAdapterBase {
     }
     failureChunk(error, signal) {
         const aborted = signal?.aborted || (error instanceof Error && error.name === 'AbortError');
+        const retryAfterMs = !aborted && error instanceof DoubaoError && Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0 ? error.retryAfterMs : undefined;
         return { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure: {
                     message: aborted ? '请求已取消。' : error instanceof Error ? error.message : '豆包工作请求失败。',
                     code: aborted ? 'ABORTED' : error instanceof DoubaoError ? error.code : 'UNKNOWN',
                     ...(!aborted && error instanceof DoubaoError && error.status ? { status: error.status } : {}),
-                } } };
+                    ...(retryAfterMs === undefined ? {} : { providerRetryAfterMs: retryAfterMs }),
+                 } } };
     }
+
     async *run(options, model) {
         let current;
         let binding;

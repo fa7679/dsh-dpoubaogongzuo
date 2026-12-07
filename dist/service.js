@@ -5,7 +5,7 @@ import { BrowserLoginManager, AuthError } from './auth.js';
 import { CheckinRequestError, DoubaoClient } from './doubao/client.js';
 import { checkinWithBrowser } from './doubao/browser-checkin.js';
 import { ACCOUNT_BACKUP_FORMAT, ACCOUNT_IMPORT_MAX_BYTES, InputError, object, text, validateAccountBackup, validateModels } from './validation.js';
-export const VERSION = '1.0.1-beta.3';
+export const VERSION = '1.0.1-beta.4';
 export const ROUTE_PREFIX = '/plugins/dsh-dpoubaogongzuo';
 export const CHECKIN_TIMEZONE = 'Asia/Shanghai';
 export const ACCOUNT_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;

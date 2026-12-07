@@ -237,8 +237,12 @@ export class DoubaoClient {
     async request(path, body, signal) {
         signal.throwIfAborted();
         if (this.blockedUntil > Date.now()) {
-            const minutes = Math.max(1, Math.ceil((this.blockedUntil - Date.now()) / 60_000));
-            throw new DoubaoError('豆包刚才拒绝了这个会话（710022004），请等待约 ' + minutes + ' 分钟后再试；若一直失败，请重新添加账号以刷新浏览器指纹 fp。', 'RISK_CHALLENGE', 429);
+            const remaining = this.blockedUntil - Date.now();
+            const minutes = Math.max(1, Math.ceil(remaining / 60_000));
+            const error = new DoubaoError('豆包刚才拒绝了这个会话（710022004），请等待约 ' + minutes + ' 分钟后再试；若一直失败，请重新添加账号以刷新浏览器指纹 fp。', 'RISK_CHALLENGE', 429);
+            error.retryAfterMs = remaining + 5_000;
+            error.upstreamCode = 710022004;
+            throw error;
         }
         const headers = {
             'user-agent': this.session.userAgent,
@@ -509,7 +513,6 @@ export class DoubaoClient {
         const key = options.conversationKey;
         let resumed = Boolean(key && loadConversation(key));
         let emitted = false;
-        let riskRetried = false;
         for (;;) {
             try {
                 for await (const event of this.#chatOnce(prompt, options)) {
@@ -520,17 +523,13 @@ export class DoubaoClient {
                 return;
             }
             catch (error) {
-                // A first 710022004 is the session guard warming up: the 429 response
-                // lets absorb() pick up msToken and the page signer finishes booting.
-                // The browser page never sees this because it has already completed a
-                // request. Upstream has not accepted the refusal, so a retry cannot
-                // hit the replay guard and costs no quota. Only a second refusal is real.
+                // 710022004 is an account-level semantic-risk cooldown. An immediate
+                // retry only restarts the cooldown and wastes a request. Publish the
+                // remaining cooldown so the Host can wait and re-dispatch once.
                 if (error instanceof DoubaoError && error.upstreamCode === 710022004) {
-                    if (!riskRetried && !emitted) {
-                        riskRetried = true;
-                        continue;
-                    }
                     this.blockedUntil = Date.now() + RISK_COOLDOWN_MS;
+                    error.retryAfterMs = RISK_COOLDOWN_MS + 5_000;
+                    throw error;
                 }
                 if (emitted || !resumed || !(error instanceof DoubaoError))
                     throw error;
@@ -543,6 +542,7 @@ export class DoubaoClient {
             }
         }
     }
+
     async *#chatOnce(prompt, options) {
         const conversationStoreKey = options.conversationKey;
         let resume = conversationStoreKey ? loadConversation(conversationStoreKey) : undefined;
