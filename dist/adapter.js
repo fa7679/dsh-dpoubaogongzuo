@@ -188,7 +188,9 @@ export class DoubaoAdapter extends LlmAdapterBase {
     }
     providerInfo(provider) { return { id: provider, name: PROVIDER_NAME }; }
     /** The adapter owns narrowly guarded account failover; the Host must never replay work. */
-        return { mode: 'normal', maxRetries: 2, retryableCodes: ['RISK_CHALLENGE', 'RATE_LIMIT', 'TRANSPORT', 'SERVER', 'TIMEOUT'], initialDelayMs: 1000, maxDelayMs: 300000, jitterRatio: 0.2 };
+    providerRetryPolicy() {
+        return { mode: 'normal', maxRetries: 2, retryableCodes: ['RISK_CHALLENGE', 'RATE_LIMIT', 'TRANSPORT', 'SERVER', 'TIMEOUT'], backoff: { initialDelayMs: 1000, maxDelayMs: 300000, jitterRatio: 0.2 } };
+    }
     imageRequestPricing() { return undefined; }
     imageRequestTarget(_provider, _model, image) {
         return { width: image.width, height: image.height, maxBytes: image.bytes };
