@@ -460,11 +460,23 @@ export async function launchLoginBrowser(options) {
         const version = await cdp.call('Browser.getVersion');
         const userAgent = typeof version.userAgent === 'string' ? version.userAgent : '';
         let identity = { userAgent, referer: DOUBAO_LOGIN_URL };
+        let liveMsToken;
+        let credentialWaitStartedAt = 0;
+        let liveCredentialPending = false;
+        const CREDENTIAL_WAIT_MS = 90_000;
         const sessions = new Set();
         let identityPriority = 0;
         let identityPending = false;
         let navigationNeedsAttention = false;
         cdp.onEvent = frame => {
+            // Capture the live msToken that Doubao issues in response headers on real
+            // traffic; the web client rotates it and the plugin needs the current value.
+            if (frame.method === 'Network.responseReceived') {
+                const rh = frame.params?.response?.headers ?? {};
+                const liveToken = rh['x-ms-token'] || rh['X-Ms-Token'] || rh['x-msToken'];
+                if (typeof liveToken === 'string' && liveToken)
+                    liveMsToken = liveToken;
+            }
             if (frame.method !== 'Network.requestWillBeSent' || !frame.sessionId || !sessions.has(frame.sessionId))
                 return;
             const request = frame.params?.request;
@@ -482,6 +494,11 @@ export async function launchLoginBrowser(options) {
             const priority = url.pathname === '/chat/completion' ? 3 : url.pathname.startsWith('/alice/') ? 2 : url.searchParams.has('device_id') ? 1 : 0;
             if (priority === 0)
                 return;
+            if (url.pathname === '/chat/completion') {
+                const observedMsToken = url.searchParams.get('msToken') || url.searchParams.get('ms_token');
+                if (observedMsToken)
+                    liveMsToken = observedMsToken;
+            }
             const query = sanitizeIdentityQuery(url.searchParams);
             const complete = Boolean(query.aid && query.device_id);
             if (identity.query?.aid && identity.query.device_id && (!complete || priority < identityPriority))
@@ -571,12 +588,25 @@ export async function launchLoginBrowser(options) {
                 // The risk engine marks a session by the browser fingerprint stored in this
                 // cookie; without it every completion request is answered 710022004.
                 const browserFp = cookies.get('s_v_web_id');
-                if (!identity.query.fp && typeof browserFp === 'string')
+                if (browserFp && !identity.query.fp)
                     identity.query = { ...identity.query, fp: browserFp };
+                // Wait for the user to send one message in the 工作 tab so we capture the
+                // live msToken that the web client refreshes on real traffic.
+                if (!liveMsToken && !cookies.get('msToken')) {
+                    if (!credentialWaitStartedAt)
+                        credentialWaitStartedAt = Date.now();
+                    if (Date.now() - credentialWaitStartedAt < CREDENTIAL_WAIT_MS) {
+                        liveCredentialPending = true;
+                        return undefined;
+                    }
+                }
+                liveCredentialPending = false;
+                if (liveMsToken && !cookies.get('msToken'))
+                    cookies.set('msToken', liveMsToken);
                 return { cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '), ...identity, capturedAt: new Date().toISOString() };
             },
             async close() { options.signal.removeEventListener('abort', abort); await close(); },
-            progress: () => navigationNeedsAttention ? '豆包登录页面暂时无法打开，请在当前窗口检查网络或刷新页面，无需重新添加账号。' : identityPending ? '已检测到登录会话，仍需获取工作模式的请求参数。请在此浏览器切到「工作」并手动发送一条消息，插件不会自动发送。' : '请在弹出的独立浏览器中扫码或使用手机号登录豆包。',
+            progress: () => navigationNeedsAttention ? '豆包登录页面暂时无法打开，请在当前窗口检查网络或刷新页面，无需重新添加账号。' : liveCredentialPending ? '请在当前浏览器切到「工作」并手动发送一条消息，插件正在采集最新凭据（约 90 秒后自动保存）。' : identityPending ? '已检测到登录会话，仍需获取工作模式的请求参数。请在此浏览器切到「工作」并手动发送一条消息，插件不会自动发送。' : '请在弹出的独立浏览器中扫码或使用手机号登录豆包。',
         };
     }
     catch (error) {
