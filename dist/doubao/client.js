@@ -509,6 +509,7 @@ export class DoubaoClient {
         const key = options.conversationKey;
         let resumed = Boolean(key && loadConversation(key));
         let emitted = false;
+        let riskRetried = false;
         for (;;) {
             try {
                 for await (const event of this.#chatOnce(prompt, options)) {
@@ -519,11 +520,18 @@ export class DoubaoClient {
                 return;
             }
             catch (error) {
-                // 710022004 is an account-level semantic check. Re-sending the same conversation
-                // is answered with a replay error (710020702 system error, is_replay=true), so a
-                // retry costs quota without producing a reply: fail fast and let the caller wait.
-                if (error instanceof DoubaoError && error.upstreamCode === 710022004)
+                // A first 710022004 is the session guard warming up: the 429 response
+                // lets absorb() pick up msToken and the page signer finishes booting.
+                // The browser page never sees this because it has already completed a
+                // request. Upstream has not accepted the refusal, so a retry cannot
+                // hit the replay guard and costs no quota. Only a second refusal is real.
+                if (error instanceof DoubaoError && error.upstreamCode === 710022004) {
+                    if (!riskRetried && !emitted) {
+                        riskRetried = true;
+                        continue;
+                    }
                     this.blockedUntil = Date.now() + RISK_COOLDOWN_MS;
+                }
                 if (emitted || !resumed || !(error instanceof DoubaoError))
                     throw error;
                 if (![718013001, 710012001, 710010702].includes(error.upstreamCode))

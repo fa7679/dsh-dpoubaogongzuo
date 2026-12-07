@@ -88,7 +88,7 @@ https://github.com/fa7679/dsh-dpoubaogongzuo.git
 
 Git installations compile locally. If the host asks you to allow build scripts, allow them in the relevant profile and retry.
 
-**Offline package:** Download `dsh-dpoubaogongzuo-1.0.1-beta.2.tgz` from [GitHub Releases](https://github.com/fa7679/dsh-dpoubaogongzuo/releases), verify it against `SHA256SUMS` from the same release, and install it through the host's local package installation entry.
+**Offline package:** Download `dsh-dpoubaogongzuo-1.0.1-beta.3.tgz` from [GitHub Releases](https://github.com/fa7679/dsh-dpoubaogongzuo/releases), verify it against `SHA256SUMS` from the same release, and install it through the host's local package installation entry.
 
 **Custom index:** Harness versions supporting format 1 custom plugin indexes can add this project's index under **插件 → 发现 (Plugins → Discover)**:
 

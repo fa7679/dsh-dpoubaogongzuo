@@ -41,9 +41,11 @@
       },
       "versions": [
         {
-          "version": "1.0.1-beta.2",
+          "version": "1.0.1-beta.3",
           "publishTimestamp": 1796268100,
-          "source": {"type": "github"}
+          "source": {
+            "type": "github"
+          }
         }
       ]
     }

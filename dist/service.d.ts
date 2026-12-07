@@ -3,7 +3,7 @@ import { BrowserLoginManager, type BrowserLoginOptions } from './auth.js';
 import { DoubaoClient } from './doubao/client.js';
 import { checkinWithBrowser } from './doubao/browser-checkin.js';
 import type { Account, ModelConfig, QuotaSummary } from './types.js';
-export declare const VERSION = "1.0.1-beta.2";
+export declare const VERSION = "1.0.1-beta.3";
 export declare const ROUTE_PREFIX = "/plugins/dsh-dpoubaogongzuo";
 export declare const CHECKIN_TIMEZONE = "Asia/Shanghai";
 export declare const ACCOUNT_CHECK_INTERVAL_MS: number;
